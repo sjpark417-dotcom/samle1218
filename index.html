@@ -236,8 +236,10 @@
     </section>
 
     <section class="backup">
-      <button type="button" class="btn-gray">백업 파일 저장하기</button>
-      <button type="button" class="btn-gray">백업 파일 불러오기</button>
+      <button type="button" class="btn-gray" id="backup-btn">백업 파일 받기</button>
+      <button type="button" class="btn-gray" id="restore-btn">백업 되살리기</button>
+      <input type="file" id="restore-file" accept=".json,application/json" hidden>
+      <p class="message" id="backup-message" role="status" aria-live="polite"></p>
     </section>
   </main>
 
@@ -264,6 +266,11 @@
       var list = document.getElementById('record-list');
       var emptyText = document.getElementById('empty-text');
       var messageTimer = null;
+      var backupBtn = document.getElementById('backup-btn');
+      var restoreBtn = document.getElementById('restore-btn');
+      var restoreFile = document.getElementById('restore-file');
+      var backupMessage = document.getElementById('backup-message');
+      var backupTimer = null;
       var dialog = document.getElementById('dialog');
       var dialogText = document.getElementById('dialog-text');
       var dialogYes = document.getElementById('dialog-yes');
@@ -312,6 +319,50 @@
         if (type === 'ok') {
           messageTimer = setTimeout(clearMessage, 2000);
         }
+      }
+
+      // 백업 칸 아래 안내 문구 (성공은 2초 뒤 사라짐)
+      function clearBackupMessage() {
+        clearTimeout(backupTimer);
+        backupMessage.textContent = '';
+        backupMessage.className = 'message';
+      }
+
+      function showBackupMessage(text, type) {
+        clearBackupMessage();
+        backupMessage.textContent = text;
+        backupMessage.className = 'message ' + type;
+        if (type === 'ok') {
+          backupTimer = setTimeout(clearBackupMessage, 2000);
+        }
+      }
+
+      // 백업 파일 속 기록이 올바른지 확인하고, 올바르면 기록만 돌려줌
+      function readBackup(text) {
+        var data;
+        try {
+          data = JSON.parse(text);
+        } catch (e) {
+          return null;
+        }
+        if (!data || typeof data !== 'object' || data.app !== '나의 걷기 수첩') return null;
+        var recs = data.records;
+        if (!recs || typeof recs !== 'object' || Array.isArray(recs)) return null;
+
+        var clean = {};
+        var keys = Object.keys(recs);
+        for (var i = 0; i < keys.length; i++) {
+          var key = keys[i];
+          var rec = recs[key];
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null;
+          if (!rec || typeof rec !== 'object') return null;
+          var steps = rec.steps;
+          if (!Number.isInteger(steps) || steps < 0 || steps > 100000) return null;
+          var memo = rec.memo == null ? '' : rec.memo;
+          if (typeof memo !== 'string' || memo.length > 20) return null;
+          clean[key] = { steps: steps, memo: memo };
+        }
+        return clean;
       }
 
       // "예 / 아니요"로 묻는 창
@@ -481,6 +532,61 @@
         } else {
           doSave();
         }
+      });
+
+      // 백업 파일 받기: 모든 기록을 파일 하나로 내려받기
+      backupBtn.addEventListener('click', function () {
+        var records = loadRecords();
+        if (Object.keys(records).length === 0) {
+          showBackupMessage('백업할 기록이 없습니다', 'error');
+          return;
+        }
+        var data = {
+          app: '나의 걷기 수첩',
+          version: 1,
+          savedAt: toDateText(new Date()),
+          records: records
+        };
+        var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = '걷기수첩_백업_' + toDateText(new Date()) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showBackupMessage('백업 파일을 받았습니다', 'ok');
+      });
+
+      // 백업 되살리기: 파일 고르기 → 확인 → 묻고 바꾸기
+      restoreBtn.addEventListener('click', function () {
+        clearBackupMessage();
+        restoreFile.value = '';
+        restoreFile.click();
+      });
+
+      restoreFile.addEventListener('change', function () {
+        var file = restoreFile.files && restoreFile.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          var restored = readBackup(String(reader.result));
+          if (!restored) {
+            showBackupMessage('올바른 백업 파일이 아닙니다', 'error');
+            return;
+          }
+          askYesNo('지금 기록이 바뀝니다. 계속할까요?', function () {
+            saveRecords(restored);
+            renderList();
+            renderSummary();
+            showBackupMessage('기록을 되살렸습니다', 'ok');
+          });
+        };
+        reader.onerror = function () {
+          showBackupMessage('올바른 백업 파일이 아닙니다', 'error');
+        };
+        reader.readAsText(file);
       });
 
       // 다시 입력하기 시작하면 빨간 안내를 지우기
