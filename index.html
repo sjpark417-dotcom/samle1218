@@ -115,15 +115,35 @@
       font-weight: bold;
     }
     .message.ok { color: #1a7f37; }
-    .message.error { color: #c62828; }
+    .message.error {
+      color: #c62828;
+      font-size: 22px;
+    }
     .record-list {
       list-style: none;
       margin: 0;
       padding: 0;
     }
     .record-list li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
       padding: 14px 4px;
       border-bottom: 1px solid #e3e3e3;
+    }
+    .record-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .btn-delete {
+      width: auto;
+      min-width: 72px;
+      min-height: 48px;
+      padding: 0 12px;
+      background: #ffffff;
+      color: #c62828;
+      border: 2px solid #c62828;
+      font-size: 18px;
     }
     .record-row {
       display: flex;
@@ -140,6 +160,44 @@
       margin-top: 4px;
       color: #666666;
       font-size: 18px;
+    }
+    .dialog-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 10;
+    }
+    .dialog-backdrop[hidden] { display: none; }
+    .dialog-box {
+      width: 100%;
+      max-width: 420px;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 28px 20px 20px;
+      text-align: center;
+    }
+    .dialog-text {
+      margin: 0 0 24px;
+      color: #c62828;
+      font-size: 22px;
+      font-weight: bold;
+      word-break: keep-all;
+    }
+    .dialog-buttons {
+      display: flex;
+      gap: 12px;
+    }
+    .dialog-buttons button {
+      flex: 1;
+      margin-top: 0;
+    }
+    .btn-no {
+      background: #e6e6e6;
+      color: #444444;
     }
   </style>
 </head>
@@ -183,6 +241,16 @@
     </section>
   </main>
 
+  <div class="dialog-backdrop" id="dialog" hidden>
+    <div class="dialog-box" role="alertdialog" aria-modal="true" aria-labelledby="dialog-text">
+      <p class="dialog-text" id="dialog-text"></p>
+      <div class="dialog-buttons">
+        <button type="button" class="btn-no" id="dialog-no">아니요</button>
+        <button type="button" class="btn-main" id="dialog-yes">예</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     (function () {
       var STORAGE_KEY = 'walkingRecords';
@@ -196,6 +264,11 @@
       var list = document.getElementById('record-list');
       var emptyText = document.getElementById('empty-text');
       var messageTimer = null;
+      var dialog = document.getElementById('dialog');
+      var dialogText = document.getElementById('dialog-text');
+      var dialogYes = document.getElementById('dialog-yes');
+      var dialogNo = document.getElementById('dialog-no');
+      var onDialogYes = null;
 
       // 날짜를 "2026-12-17" 모양 글자로 바꾸기
       function toDateText(d) {
@@ -224,15 +297,42 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
       }
 
+      function clearMessage() {
+        clearTimeout(messageTimer);
+        message.textContent = '';
+        message.className = 'message';
+      }
+
+      // 안내 문구: "저장했습니다"는 2초 뒤 사라지고,
+      // 빨간 안내는 다시 입력하거나 저장을 누를 때까지 남아 있음
       function showMessage(text, type) {
+        clearMessage();
         message.textContent = text;
         message.className = 'message ' + type;
-        clearTimeout(messageTimer);
-        messageTimer = setTimeout(function () {
-          message.textContent = '';
-          message.className = 'message';
-        }, 2000);
+        if (type === 'ok') {
+          messageTimer = setTimeout(clearMessage, 2000);
+        }
       }
+
+      // "예 / 아니요"로 묻는 창
+      function askYesNo(text, yesAction) {
+        dialogText.textContent = text;
+        onDialogYes = yesAction;
+        dialog.hidden = false;
+        dialogNo.focus();
+      }
+
+      function closeDialog() {
+        dialog.hidden = true;
+        onDialogYes = null;
+      }
+
+      dialogYes.addEventListener('click', function () {
+        var action = onDialogYes;
+        closeDialog();
+        if (action) action();
+      });
+      dialogNo.addEventListener('click', closeDialog);
 
       // 숫자를 "6,240보"처럼 쉼표 넣어 보여 주기
       function formatSteps(n) {
@@ -285,6 +385,8 @@
         dates.forEach(function (key) {
           var rec = records[key];
           var li = document.createElement('li');
+          var info = document.createElement('div');
+          info.className = 'record-info';
 
           var row = document.createElement('div');
           row.className = 'record-row';
@@ -301,14 +403,31 @@
           stepsSpan.appendChild(document.createTextNode(formatSteps(rec.steps)));
           row.appendChild(dateSpan);
           row.appendChild(stepsSpan);
-          li.appendChild(row);
+          info.appendChild(row);
 
           if (rec.memo) {
             var memo = document.createElement('div');
             memo.className = 'record-memo';
             memo.textContent = rec.memo;
-            li.appendChild(memo);
+            info.appendChild(memo);
           }
+          li.appendChild(info);
+
+          var delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-delete';
+          delBtn.textContent = '삭제';
+          delBtn.setAttribute('aria-label', toKoreanDate(key) + ' 기록 삭제');
+          delBtn.addEventListener('click', function () {
+            askYesNo('정말 지울까요?', function () {
+              var all = loadRecords();
+              delete all[key];
+              saveRecords(all);
+              renderList();
+              renderSummary();
+            });
+          });
+          li.appendChild(delBtn);
           list.appendChild(li);
         });
 
@@ -318,29 +437,57 @@
       saveBtn.addEventListener('click', function () {
         var date = dateInput.value;
         var stepsText = stepsInput.value.trim();
+        // 숫자 칸에 숫자가 아닌 글자를 넣으면 브라우저가 빈칸처럼 알려 주므로 따로 확인
+        var notNumber = stepsInput.validity && stepsInput.validity.badInput;
         var steps = Number(stepsText);
 
         if (!date) {
           showMessage('날짜를 골라 주세요', 'error');
           return;
         }
-        if (stepsText === '' || !Number.isFinite(steps) || steps < 0) {
+        if (stepsText === '' && !notNumber) {
           showMessage('걸음 수를 입력해 주세요', 'error');
           return;
         }
+        if (notNumber || !Number.isInteger(steps) || steps < 0) {
+          showMessage('숫자로 입력해 주세요', 'error');
+          return;
+        }
+        if (steps > 100000) {
+          showMessage('숫자를 다시 확인해 주세요', 'error');
+          return;
+        }
 
-        var records = loadRecords();
-        records[date] = {
-          steps: Math.round(steps),
+        var newRecord = {
+          steps: steps,
           memo: memoInput.value.trim().slice(0, 20)
         };
-        saveRecords(records);
 
-        stepsInput.value = '';
-        memoInput.value = '';
-        renderList();
-        renderSummary();
-        showMessage('저장했습니다', 'ok');
+        function doSave() {
+          var records = loadRecords();
+          records[date] = newRecord;
+          saveRecords(records);
+
+          stepsInput.value = '';
+          memoInput.value = '';
+          renderList();
+          renderSummary();
+          showMessage('저장했습니다', 'ok');
+        }
+
+        if (Object.prototype.hasOwnProperty.call(loadRecords(), date)) {
+          clearMessage();
+          askYesNo('이미 기록한 날입니다. 바꿀까요?', doSave);
+        } else {
+          doSave();
+        }
+      });
+
+      // 다시 입력하기 시작하면 빨간 안내를 지우기
+      [dateInput, stepsInput, memoInput].forEach(function (el) {
+        el.addEventListener('input', function () {
+          if (message.className.indexOf('error') !== -1) clearMessage();
+        });
       });
 
       // 날짜 칸에 오늘 날짜를 미리 넣기
