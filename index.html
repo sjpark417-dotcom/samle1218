@@ -79,8 +79,14 @@
       font-size: 20px;
       display: flex;
       justify-content: space-between;
+      align-items: baseline;
     }
     .summary p + p { margin-top: 8px; }
+    .summary-value {
+      font-size: 26px;
+      font-weight: bold;
+      color: #0B2545;
+    }
     .recent { margin-top: 28px; }
     .empty {
       margin: 0;
@@ -126,6 +132,10 @@
       font-size: 20px;
     }
     .record-steps { font-weight: bold; }
+    .record-star {
+      color: #C2410C;
+      margin-right: 6px;
+    }
     .record-memo {
       margin-top: 4px;
       color: #666666;
@@ -157,8 +167,8 @@
 
     <section class="summary">
       <h2>이번 주 요약</h2>
-      <p><span>이번 주 합계</span><span>—</span></p>
-      <p><span>하루 평균</span><span>—</span></p>
+      <p><span>이번 주 합계</span><span class="summary-value" id="week-total">—</span></p>
+      <p><span>하루 평균</span><span class="summary-value" id="week-average">—</span></p>
     </section>
 
     <section class="recent">
@@ -224,6 +234,41 @@
         }, 2000);
       }
 
+      // 숫자를 "6,240보"처럼 쉼표 넣어 보여 주기
+      function formatSteps(n) {
+        return Number(n).toLocaleString('ko-KR') + '보';
+      }
+
+      // 이번 주(월~일) 합계와 하루 평균 보여 주기
+      function renderSummary() {
+        var records = loadRecords();
+        var today = new Date();
+        var fromMonday = (today.getDay() + 6) % 7; // 월요일이면 0, 일요일이면 6
+        var monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - fromMonday);
+        var sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+        var startText = toDateText(monday);
+        var endText = toDateText(sunday);
+
+        var total = 0;
+        var days = 0;
+        Object.keys(records).forEach(function (key) {
+          if (key >= startText && key <= endText) {
+            total += Number(records[key].steps) || 0;
+            days += 1;
+          }
+        });
+
+        var totalEl = document.getElementById('week-total');
+        var averageEl = document.getElementById('week-average');
+        if (days === 0) {
+          totalEl.textContent = '—';
+          averageEl.textContent = '—';
+        } else {
+          totalEl.textContent = formatSteps(total);
+          averageEl.textContent = formatSteps(Math.round(total / days));
+        }
+      }
+
       // 최근 7일(오늘 포함) 기록을 최신 날짜부터 보여 주기
       function renderList() {
         var records = loadRecords();
@@ -247,7 +292,13 @@
           dateSpan.textContent = toKoreanDate(key);
           var stepsSpan = document.createElement('span');
           stepsSpan.className = 'record-steps';
-          stepsSpan.textContent = Number(rec.steps).toLocaleString('ko-KR') + '보';
+          if (Number(rec.steps) >= 6000) {
+            var star = document.createElement('span');
+            star.className = 'record-star';
+            star.textContent = '★';
+            stepsSpan.appendChild(star);
+          }
+          stepsSpan.appendChild(document.createTextNode(formatSteps(rec.steps)));
           row.appendChild(dateSpan);
           row.appendChild(stepsSpan);
           li.appendChild(row);
@@ -288,12 +339,14 @@
         stepsInput.value = '';
         memoInput.value = '';
         renderList();
+        renderSummary();
         showMessage('저장했습니다', 'ok');
       });
 
       // 날짜 칸에 오늘 날짜를 미리 넣기
       dateInput.value = toDateText(new Date());
       renderList();
+      renderSummary();
     })();
   </script>
 </body>
